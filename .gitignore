@@ -1,0 +1,111 @@
+# ============================================================
+# Secrets & credentials (NEVER commit)
+# ============================================================
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+credentials*.json
+
+# Broker token cache (contains live access/refresh tokens)
+token_cache.json
+**/token_cache.json
+*.token
+
+# ============================================================
+# Python
+# ============================================================
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+.eggs/
+build/
+dist/
+wheels/
+pip-wheel-metadata/
+.python-version
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# ============================================================
+# Testing / tooling caches
+# ============================================================
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+.tox/
+.nox/
+.hypothesis/
+.mypy_cache/
+.ruff_cache/
+.pyre/
+.pytype/
+
+# ============================================================
+# NiceGUI runtime state
+# ============================================================
+.nicegui/
+
+# ============================================================
+# Logs
+# ============================================================
+logs/
+*.log
+*.log.*
+
+# ============================================================
+# Local databases, Redis dumps, migrations scratch
+# ============================================================
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+*.db-wal
+*.db-shm
+dump.rdb
+appendonly.aof
+appendonlydir/
+
+# ============================================================
+# Market data, backtest output, runtime artifacts
+# ============================================================
+data/
+datasets/
+*.parquet
+*.feather
+*.h5
+*.hdf5
+*.pkl
+*.pickle
+backtest_results/
+reports/output/
+output/
+tmp/
+*.tmp
+
+# ============================================================
+# Jupyter
+# ============================================================
+.ipynb_checkpoints/
+
+# ============================================================
+# IDE / OS
+# ============================================================
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
