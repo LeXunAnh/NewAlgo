@@ -2,10 +2,12 @@
 
 One card per registered broker connection. The operator can authenticate,
 request an OTP, refresh the token and run a read-only account query.
+A red "Disconnect all" button (top right) closes every broker session at once.
 
 Design rules:
 - Credentials come from config/env. They are never entered or displayed here.
-- No order, risk or trading action lives on this page.
+- No order, risk or trading action lives on this page. Disconnecting does NOT
+  cancel open orders or close positions at the broker.
 - Only masked token data is rendered; nothing sensitive is logged.
 """
 from __future__ import annotations
@@ -51,8 +53,10 @@ def format_expiry(raw: str) -> str:
         return raw
 
 
-def badge_for(status: TokenStatus | None, problem: str | None) -> tuple[str, str]:
+def badge_for(status: TokenStatus | None, problem: str | None, disconnected: bool = False) -> tuple[str, str]:
     """Return (label, quasar color). 'Authenticated' = valid token, not a live stream."""
+    if disconnected:
+        return "Disconnected", "orange"
     if problem is not None:
         return "Unavailable", "negative"
     if status is None or not status.has_token:
@@ -73,12 +77,30 @@ def read_status(registry: BrokerRegistry, conn: BrokerConnection) -> tuple[Token
 
 
 # ---- UI --------------------------------------------------------------
-def render_connection_card(registry: BrokerRegistry, conn: BrokerConnection, record: RecordFn) -> None:
+def render_connection_card(registry: BrokerRegistry, conn: BrokerConnection, record: RecordFn) -> Callable[[], None]:
+    """Render one card. Returns a sync() callback that re-reads state and updates the card."""
     controls: list[ui.button] = []
     state = {"busy": False}
+    cid = conn.connection_id
+
+    def is_disconnected() -> bool:
+        return registry.is_disconnected(cid)
+
+    def apply_enabled() -> None:
+        usable = not state["busy"] and not is_disconnected()
+        for button in controls:
+            button.set_enabled(usable)
 
     @ui.refreshable
     def status_block() -> None:
+        if is_disconnected():
+            text, color = badge_for(None, None, disconnected=True)
+            ui.badge(text, color=color)
+            ui.label("Session closed. Reconnect to resume.").classes("text-caption")
+            for problem in (registry.disconnect_error(cid), registry.startup_error(cid)):
+                if problem:
+                    ui.label(f"Error: {problem}").classes("text-caption text-negative")
+            return
         status, problem = read_status(registry, conn)
         text, color = badge_for(status, problem)
         ui.badge(text, color=color)
@@ -89,25 +111,30 @@ def render_connection_card(registry: BrokerRegistry, conn: BrokerConnection, rec
             ui.label(f"Expires: {format_expiry(status.expires_at)}").classes("text-caption")
             ui.label(f"Refresh token: {'yes' if status.has_refresh_token else 'no'}").classes("text-caption")
 
+    def sync() -> None:
+        status_block.refresh()
+        apply_enabled()
+        reconnect_button.set_visibility(is_disconnected())
+
     async def run(action: str, call: Callable[[], Awaitable[AuthResult]]) -> None:
         """Run one action: block double-clicks, record the outcome, notify, refresh."""
         if state["busy"]:
             return
+        if is_disconnected():
+            ui.notify("Connection is disconnected. Reconnect first.", type="warning")
+            return
         state["busy"] = True
-        for button in controls:
-            button.disable()
+        apply_enabled()
         try:
             result = await call()
         except Exception:  # UI boundary: log full context, show a safe message
-            logger.exception("Broker action failed: conn=%s action=%s", conn.connection_id, action)
+            logger.exception("Broker action failed: conn=%s action=%s", cid, action)
             result = AuthResult(False, "Unexpected error. See server logs.")
         finally:
             state["busy"] = False
-            for button in controls:
-                button.enable()
-        record(conn.connection_id, action, result)
+        record(cid, action, result)
         ui.notify(result.message, type="positive" if result.ok else ("warning" if result.needs_otp else "negative"))
-        status_block.refresh()
+        sync()
 
     async def connect() -> None:
         code = (otp.value or "").strip()
@@ -116,6 +143,24 @@ def render_connection_card(registry: BrokerRegistry, conn: BrokerConnection, rec
             return
         otp.set_value("")  # OTPs are single-use; do not keep them in the page
         await run("connect", lambda: conn.service.connect_from_cache(code or None))
+
+    async def reconnect() -> None:
+        if state["busy"]:
+            return
+        state["busy"] = True
+        reconnect_button.set_enabled(False)
+        try:
+            error = await registry.reconnect(cid)
+        finally:
+            state["busy"] = False
+            reconnect_button.set_enabled(True)
+        result = AuthResult(
+            error is None,
+            "Session restarted. Press Connect to authenticate." if error is None else f"Reconnect failed: {error}",
+        )
+        record(cid, "reconnect", result)
+        ui.notify(result.message, type="positive" if result.ok else "negative")
+        sync()
 
     async def show_account() -> None:
         holder: dict[str, object] = {}
@@ -134,9 +179,8 @@ def render_connection_card(registry: BrokerRegistry, conn: BrokerConnection, rec
 
     with ui.card().classes("w-96"):
         ui.label(conn.label).classes("text-subtitle1 text-weight-bold")
-        ui.label(f"{conn.broker} \u00b7 {conn.connection_id}").classes("text-caption text-grey")
+        ui.label(f"{conn.broker} \u00b7 {cid}").classes("text-caption text-grey")
         status_block()
-        ui.timer(REFRESH_SECONDS, status_block.refresh)
 
         otp = (
             ui.input("OTP (6 digits)", password=True, password_toggle_button=True)
@@ -159,7 +203,12 @@ def render_connection_card(registry: BrokerRegistry, conn: BrokerConnection, rec
             controls.append(
                 ui.button("Refresh", on_click=lambda: run("refresh", conn.service.refresh)).props("flat dense")
             )
-            controls.append(ui.button("Test API Account Info", on_click=show_account).props("flat dense"))
+            controls.append(ui.button("Account", on_click=show_account).props("flat dense"))
+            reconnect_button = ui.button("Reconnect", on_click=reconnect).props("color=orange dense").mark("reconnect")
+
+    sync()
+    ui.timer(REFRESH_SECONDS, sync)
+    return sync
 
 
 def register_auth_page(registry: BrokerRegistry) -> None:
@@ -168,6 +217,8 @@ def register_auth_page(registry: BrokerRegistry) -> None:
 
     @ui.page("/")
     def page() -> None:
+        syncs: list[Callable[[], None]] = []
+
         @ui.refreshable
         def activity_view() -> None:
             if not activity:
@@ -184,17 +235,59 @@ def register_auth_page(registry: BrokerRegistry) -> None:
             logger.info("Broker action: conn=%s action=%s ok=%s", connection_id, action, result.ok)
             activity_view.refresh()
 
-        ui.label("Broker Connections").classes("text-h5")
-        ui.label(
-            "Manage broker authentication sessions. Credentials are loaded from environment."
-        ).classes("text-grey")
+        async def disconnect_all() -> None:
+            confirm_dialog.close()
+            results = await registry.disconnect_all()
+            for connection_id, error in results.items():
+                record(
+                    connection_id,
+                    "disconnect",
+                    AuthResult(error is None, "Disconnected." if error is None else f"Disconnect error: {error}"),
+                )
+            for sync in syncs:
+                sync()
+            failed = [connection_id for connection_id, error in results.items() if error]
+            if failed:
+                ui.notify(
+                    f"Disconnect FAILED for: {', '.join(failed)}. Verify the session in the broker app.",
+                    type="negative",
+                    close_button=True,
+                    timeout=0,
+                )
+            else:
+                ui.notify("All broker APIs disconnected.", type="positive")
+
+        with ui.dialog() as confirm_dialog, ui.card().style("max-width: 28rem"):
+            ui.label("Disconnect all broker APIs?").classes("text-h6")
+            ui.label(
+                "Every broker session is closed immediately and API actions are blocked until you "
+                "reconnect each connection."
+            )
+            ui.label(
+                "This does NOT cancel open orders or close positions at the broker. "
+                "Do that in the broker's own app."
+            ).classes("text-negative text-weight-bold")
+            with ui.row().classes("w-full justify-end"):
+                ui.button("Cancel", on_click=confirm_dialog.close).props("flat")
+                ui.button("Disconnect all", on_click=disconnect_all).props("color=negative").mark("confirm-disconnect")
 
         connections = registry.connections()
+        with ui.header().classes("items-center justify-between"):
+            ui.label("Broker Connections").classes("text-h6")
+            ui.button("Disconnect all", icon="power_settings_new", on_click=confirm_dialog.open).props(
+                "color=negative"
+            ).mark("disconnect-all").set_enabled(bool(connections))
+
+        ui.label(
+            "Manage broker authentication sessions. Credentials are loaded from environment "
+            "variables and are never entered or shown here."
+        ).classes("text-grey")
+
         if not connections:
             ui.label("No broker connections registered.").classes("text-grey")
         with ui.row().classes("w-full items-start gap-4"):
             for conn in connections:
-                render_connection_card(registry, conn, record)
+                syncs.append(render_connection_card(registry, conn, record))
 
         ui.separator()
         ui.label("Recent activity").classes("text-subtitle1")

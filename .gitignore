@@ -109,3 +109,7 @@ tmp/
 *.swo
 .DS_Store
 Thumbs.db
+
+
+docs/
+nicegui_turtorial/

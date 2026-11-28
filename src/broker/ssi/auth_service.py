@@ -62,10 +62,16 @@ class SSIAuthService:
         logger.info("SSI auth session started")
 
     async def close(self) -> None:
-        if self._stack is not None:
-            await self._stack.aclose()
-            self._stack = None
-            self._auth = None
+        """Close the session. State is cleared first so a failing close can never leave a usable session."""
+        if self._stack is None:
+            return
+        stack = self._stack
+        self._stack = None
+        self._auth = None
+        self._pending_transaction_id = None
+        try:
+            await stack.aclose()
+        finally:
             logger.info("SSI auth session closed")
 
     def _require_auth(self) -> Any:
