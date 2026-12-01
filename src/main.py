@@ -4,8 +4,10 @@ from nicegui import app, ui
 
 from broker.registry import BrokerConnection, BrokerRegistry
 from broker.ssi.auth_service import SSIAuthService
-from config import config2
+from config import config2,load_db_settings
+from db.connection import Database
 from interfaces.page1 import register_auth_page
+from interfaces.page2 import register_db_page
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -24,6 +26,11 @@ registry.register(
 app.on_startup(registry.start_all)
 app.on_shutdown(registry.close_all)
 register_auth_page(registry)
+
+db = Database(load_db_settings())
+app.on_startup(db.start)
+app.on_shutdown(db.close)
+register_db_page(db)
 
 if __name__ in {"__main__", "__mp_main__"}:
     # Bind to localhost only: this page can authenticate against a broker account.
