@@ -19,7 +19,7 @@ config1 = Config(
     api_secret=os.getenv("SSI_API_SECRET"),
     log_level="DEBUG",
     max_retries=3,
-    retry_delay=1.0,
+    retry_delay_ms=1.0,
     rate_limit_per_second=5
 )
 
@@ -31,7 +31,7 @@ config2 = Config(
     private_key=os.getenv("SSI_PRIVATE_KEY"),
     log_level="DEBUG",
     max_retries=3,
-    retry_delay=1.0,
+    retry_delay_ms=1.0,
     rate_limit_per_second=5
 )
 

@@ -1,15 +1,10 @@
 """Broker connection management page (NiceGUI).
-
-One card per registered broker connection. The operator can authenticate,
-request an OTP, refresh the token and run a read-only account query.
-A red "Disconnect all" button (top right) closes every broker session at once.
-
 Design rules:
 - Credentials come from config/env. They are never entered or displayed here.
 - No order, risk or trading action lives on this page. Disconnecting does NOT
   cancel open orders or close positions at the broker.
-- Only masked token data is rendered; nothing sensitive is logged.
 """
+
 from __future__ import annotations
 
 import logging
@@ -24,6 +19,7 @@ from nicegui import ui
 
 from broker.base import AuthResult, TokenStatus
 from broker.registry import BrokerConnection, BrokerRegistry
+from interfaces.market_data_panel import render_market_data_panel
 
 logger = logging.getLogger(__name__)
 
@@ -211,6 +207,10 @@ def render_connection_card(registry: BrokerRegistry, conn: BrokerConnection, rec
     return sync
 
 
+
+
+
+
 def register_auth_page(registry: BrokerRegistry) -> None:
     """Register the broker connections page at '/'."""
     activity: deque[ActivityEntry] = deque(maxlen=ACTIVITY_SIZE)  # shared by all clients
@@ -294,3 +294,6 @@ def register_auth_page(registry: BrokerRegistry) -> None:
         ui.label("Recent activity").classes("text-subtitle1")
         activity_view()
         ui.timer(REFRESH_SECONDS, activity_view.refresh)
+
+        ui.separator()
+        render_market_data_panel(registry)

@@ -11,6 +11,7 @@ from ssi_sdk import AsyncAuth, AsyncTrading, Config
 from ssi_sdk.exceptions import AuthenticationError, SSIError
 
 from broker.ssi.auth_helper import load_token, save_token
+from broker.ssi.market_data import SSIMarketData
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +53,7 @@ class SSIAuthService:
         self._stack: AsyncExitStack | None = None
         self._auth: Any = None
         self._lock = asyncio.Lock()
+        self.market_data = SSIMarketData(self._require_auth)
 
     # ---- lifecycle -------------------------------------------------
     async def start(self) -> None:
