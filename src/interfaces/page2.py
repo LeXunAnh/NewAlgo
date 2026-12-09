@@ -18,7 +18,9 @@ from zoneinfo import ZoneInfo
 
 from nicegui import ui
 
+from datapipe.market_data_ingest import MarketDataIngest
 from db.connection import Database, DbError, DbHealth
+from interfaces.upsert_panel import render_upsert_panel
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +48,7 @@ def format_checked_at(health: DbHealth) -> str:
 
 
 # ---- UI --------------------------------------------------------------
-def register_db_page(db: Database) -> None:
+def register_db_page(db: Database, ingest: MarketDataIngest | None = None) -> None:
     """Register the database page at '/db'."""
 
     @ui.page("/db")
@@ -142,23 +144,30 @@ def register_db_page(db: Database) -> None:
             ui.label("Database").classes("text-h6")
             ui.link("Broker connections", "/").classes("text-white")
 
-        ui.label(
-            "PostgreSQL connection status and a read-only table browser. The connection string "
-            "is loaded from DB_URI and is never shown here."
-        ).classes("text-grey")
+        with ui.tabs().classes("w-full") as tabs:
+            connection_tab = ui.tab("Connection")
+            upsert_tab = ui.tab("Upsert data")
+        with ui.tab_panels(tabs, value=connection_tab).classes("w-full"):
+            with ui.tab_panel(connection_tab):
+                ui.label(
+                    "PostgreSQL connection status and a read-only table browser. The connection string "
+                    "is loaded from DB_URI and is never shown here."
+                ).classes("text-grey")
 
-        with ui.card().classes("w-96"):
-            ui.label("Connection").classes("text-subtitle1 text-weight-bold")
-            ui.label(db_label(db)).classes("text-caption text-grey")
-            health_view()
-            refresh_button = ui.button(
-                "Refresh", icon="refresh", on_click=lambda: refresh(True)
-            ).props("flat dense")
+                with ui.card().classes("w-96"):
+                    ui.label("Connection").classes("text-subtitle1 text-weight-bold")
+                    ui.label(db_label(db)).classes("text-caption text-grey")
+                    health_view()
+                    refresh_button = ui.button(
+                        "Refresh", icon="refresh", on_click=lambda: refresh(True)
+                    ).props("flat dense")
 
-        ui.label("Tables").classes("text-subtitle1")
-        ui.label("Click a table to preview its first rows.").classes("text-caption text-grey")
-        with ui.column().classes("w-full max-w-3xl"):
-            tables_view()
+                ui.label("Tables").classes("text-subtitle1")
+                ui.label("Click a table to preview its first rows.").classes("text-caption text-grey")
+                with ui.column().classes("w-full max-w-3xl"):
+                    tables_view()
+            with ui.tab_panel(upsert_tab):
+                render_upsert_panel(ingest)
 
         ui.timer(0.1, lambda: refresh(True), once=True)
         ui.timer(REFRESH_SECONDS, lambda: refresh(False))
