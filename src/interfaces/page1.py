@@ -207,10 +207,6 @@ def render_connection_card(registry: BrokerRegistry, conn: BrokerConnection, rec
     return sync
 
 
-
-
-
-
 def register_auth_page(registry: BrokerRegistry) -> None:
     """Register the broker connections page at '/'."""
     activity: deque[ActivityEntry] = deque(maxlen=ACTIVITY_SIZE)  # shared by all clients
