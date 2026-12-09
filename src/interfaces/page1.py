@@ -111,6 +111,8 @@ def render_connection_card(registry: BrokerRegistry, conn: BrokerConnection, rec
         status_block.refresh()
         apply_enabled()
         reconnect_button.set_visibility(is_disconnected())
+        if is_disconnected():
+            approval_button.set_visibility(False)
 
     async def run(action: str, call: Callable[[], Awaitable[AuthResult]]) -> None:
         """Run one action: block double-clicks, record the outcome, notify, refresh."""
@@ -129,6 +131,10 @@ def render_connection_card(registry: BrokerRegistry, conn: BrokerConnection, rec
         finally:
             state["busy"] = False
         record(cid, action, result)
+        if action == "request_otp":
+            approval_button.set_visibility(result.ok and result.needs_approval)
+        elif action in ("approval", "connect") and result.ok:
+            approval_button.set_visibility(False)
         ui.notify(result.message, type="positive" if result.ok else ("warning" if result.needs_otp else "negative"))
         sync()
 
@@ -191,11 +197,11 @@ def render_connection_card(registry: BrokerRegistry, conn: BrokerConnection, rec
                     "flat dense"
                 )
             )
-            controls.append(
-                ui.button("Wait for approval", on_click=lambda: run("approval", conn.service.wait_for_approval)).props(
-                    "flat dense"
-                )
-            )
+            approval_button = ui.button(
+                "Wait for approval", on_click=lambda: run("approval", conn.service.wait_for_approval)
+            ).props("flat dense")
+            approval_button.set_visibility(False)  # shown only after Request OTP returns needs_approval
+            controls.append(approval_button)
             controls.append(
                 ui.button("Refresh", on_click=lambda: run("refresh", conn.service.refresh)).props("flat dense")
             )
