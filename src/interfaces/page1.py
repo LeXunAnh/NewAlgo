@@ -275,8 +275,26 @@ def register_auth_page(registry: BrokerRegistry) -> None:
 
         connections = registry.connections()
         with ui.header().classes("items-center justify-between"):
-            ui.label("Broker Connections").classes("text-h6")
-            ui.link("Database", "/db").classes("text-h6 text-white")
+            with ui.row().classes("items-center gap-6"):
+                ui.label("Broker Connections").classes("text-h6")
+                ui.button("Market", on_click=lambda: ui.navigate.to("/market")
+                          ).style(
+                              "background-color: #17365D; "
+                              "color: white; "
+                              "border: 1px solid #ffffff; "
+                              "border-radius: 6px; "
+                              "font-weight: 600;"
+                              )
+                
+                ui.button("Database", on_click=lambda: ui.navigate.to("/db")
+                          ).style(
+                            "background-color: #17365D; "
+                            "color: white; "
+                            "border: 1px solid #ffffff; "
+                            "border-radius: 6px; "
+                            "font-weight: 600;"
+                            )
+                
             ui.button("Disconnect all", icon="power_settings_new", on_click=confirm_dialog.open).props(
                 "color=negative"
             ).mark("disconnect-all").set_enabled(bool(connections))

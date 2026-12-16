@@ -10,12 +10,13 @@ from ssi_sdk import AsyncAuth, AsyncTrading, Config
 from ssi_sdk.exceptions import AuthenticationError, SSIError
 
 from broker.base import AuthResult, TokenStatus, mask_secret
-from broker.ssi.auth_helper import load_token, save_token
+from broker.ssi.token_cache import load_token, save_token
 from broker.ssi.market_data import SSIMarketData
+from broker.ssi.market_stream import SSIMarketStream 
 
 logger = logging.getLogger(__name__)
 
-# Smart OTP approval polling: same values as auth_helper.ensure_auth_async (5 s x 6 = ~30 s).
+# Smart OTP approval polling: 
 APPROVAL_POLL_INTERVAL_S = 5
 APPROVAL_POLL_MAX_RETRIES = 6
 
@@ -42,6 +43,7 @@ class SSIAuthService:
         self._lock = asyncio.Lock()
         self._pending_transaction_id: str | None = None
         self.market_data = SSIMarketData(self._require_auth)
+        self.market_stream = SSIMarketStream(self._require_auth)
 
     # ---- lifecycle -------------------------------------------------
     async def start(self) -> None:
@@ -60,6 +62,8 @@ class SSIAuthService:
         self._auth = None
         self._pending_transaction_id = None
         try:
+            if error := await self.market_stream.disconnect():    
+                logger.warning("SSI market stream did not close cleanly: %s", error)
             await stack.aclose()
         finally:
             logger.info("SSI auth session closed")

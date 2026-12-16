@@ -8,6 +8,7 @@ from config import config2,load_db_settings
 from db.connection import Database
 from interfaces.page1 import register_auth_page
 from interfaces.page2 import register_db_page
+from interfaces.page3 import register_market_page
 from broker.market_data import MarketDataProvider
 from datapipe.market_data_ingest import MarketDataIngest
 from db.market_data import MarketDataRepository
@@ -40,6 +41,7 @@ ingest = (
 app.on_startup(db.start)
 app.on_shutdown(db.close)
 register_db_page(db, ingest)
+register_market_page(registry) 
 
 if __name__ in {"__main__", "__mp_main__"}:
     # Bind to localhost only: this page can authenticate against a broker account.
