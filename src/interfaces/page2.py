@@ -139,34 +139,48 @@ def register_db_page(db: Database, ingest: MarketDataIngest | None = None) -> No
                 ui.button("Close", on_click=dialog.close).props("flat")
             dialog.on("hide", dialog.delete)  # do not accumulate dialogs in the page
             dialog.open()
-
+        
+        #header page
         with ui.header().classes("items-center justify-between"):
-            ui.label("Database").classes("text-h6")
-            ui.link("Broker connections", "/").classes("text-white")
+            with ui.row().classes("items-center gap-6"):
+                ui.label("Database").classes("text-h6")
+                ui.button("Broker Connections",on_click=lambda: ui.navigate.to("/")
+                          ).style(
+                            "background-color: #17365D; "
+                            "color: white; "
+                            "border: 1px solid #ffffff; "
+                            "border-radius: 6px; "
+                            "font-weight: 600;"
+                            )
+                
+        with ui.label(
+            "PostgreSQL connection status and a read-only table browser. "
+            "The connection string is loaded from DB_URI and is never shown here."
+        ).classes("text-grey"):
+            pass
 
-        with ui.tabs().classes("w-full") as tabs:
-            connection_tab = ui.tab("Connection")
-            upsert_tab = ui.tab("Upsert data")
-        with ui.tab_panels(tabs, value=connection_tab).classes("w-full"):
-            with ui.tab_panel(connection_tab):
-                ui.label(
-                    "PostgreSQL connection status and a read-only table browser. The connection string "
-                    "is loaded from DB_URI and is never shown here."
-                ).classes("text-grey")
-
-                with ui.card().classes("w-96"):
+        with ui.row().classes("w-full items-start gap-4 flex-wrap"):
+            # LEFT: Database connection and table browser
+            with ui.column().classes("flex-1 min-w-80"):
+                with ui.card().classes("w-full"):
                     ui.label("Connection").classes("text-subtitle1 text-weight-bold")
                     ui.label(db_label(db)).classes("text-caption text-grey")
                     health_view()
+
                     refresh_button = ui.button(
                         "Refresh", icon="refresh", on_click=lambda: refresh(True)
                     ).props("flat dense")
 
                 ui.label("Tables").classes("text-subtitle1")
-                ui.label("Click a table to preview its first rows.").classes("text-caption text-grey")
-                with ui.column().classes("w-full max-w-3xl"):
+                ui.label(
+                    "Click a table to preview its first rows."
+                ).classes("text-caption text-grey")
+
+                with ui.column().classes("w-full"):
                     tables_view()
-            with ui.tab_panel(upsert_tab):
+
+            # RIGHT: Upsert market data
+            with ui.column().classes("flex-1 min-w-80"):
                 render_upsert_panel(ingest)
 
         ui.timer(0.1, lambda: refresh(True), once=True)

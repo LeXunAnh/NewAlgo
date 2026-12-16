@@ -206,4 +206,3 @@ CREATE INDEX ix_ca_symbol_exright ON corporate_action (symbol, exright_date);
 CREATE INDEX ix_ca_exright ON corporate_action (exright_date);
 
 COMMIT;
-ROLLBACK;

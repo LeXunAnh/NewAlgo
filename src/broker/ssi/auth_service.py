@@ -4,45 +4,33 @@ from __future__ import annotations
 import asyncio
 import logging
 from contextlib import AsyncExitStack
-from dataclasses import dataclass
 from typing import Any
 
 from ssi_sdk import AsyncAuth, AsyncTrading, Config
 from ssi_sdk.exceptions import AuthenticationError, SSIError
 
-from broker.ssi.auth_helper import load_token, save_token
+from broker.base import AuthResult, TokenStatus, mask_secret
+from broker.ssi.token_cache import load_token, save_token
 from broker.ssi.market_data import SSIMarketData
+from broker.ssi.market_stream import SSIMarketStream 
 
 logger = logging.getLogger(__name__)
 
-
-def mask_secret(value: str | None) -> str:
-    """Mask a secret, keeping only a few chars for identification."""
-    if not value:
-        return "None"
-    if len(value) <= 12:
-        return "***"
-    return f"{value[:6]}...{value[-4:]}"
+# Smart OTP approval polling: 
+APPROVAL_POLL_INTERVAL_S = 5
+APPROVAL_POLL_MAX_RETRIES = 6
 
 
-@dataclass(frozen=True)
-class TokenStatus:
-    has_token: bool
-    access_token_masked: str
-    expires_at: str
-    is_expired: bool
-    has_refresh_token: bool
-
-    @property
-    def is_valid(self) -> bool:
-        return self.has_token and not self.is_expired
-
-
-@dataclass(frozen=True)
-class AuthResult:
-    ok: bool
-    message: str
-    needs_otp: bool = False
+def _extract_transaction_id(response: Any) -> str | None:
+    """Smart OTP transaction id from a request_otp() response (dict, camelCase or snake_case)."""
+    if not isinstance(response, dict):
+        return None
+    data = response.get("data")
+    for source in (data if isinstance(data, dict) else {}, response):
+        transaction_id = source.get("transactionId") or source.get("transaction_id")
+        if transaction_id:
+            return str(transaction_id)
+    return None
 
 
 class SSIAuthService:
@@ -53,7 +41,9 @@ class SSIAuthService:
         self._stack: AsyncExitStack | None = None
         self._auth: Any = None
         self._lock = asyncio.Lock()
+        self._pending_transaction_id: str | None = None
         self.market_data = SSIMarketData(self._require_auth)
+        self.market_stream = SSIMarketStream(self._require_auth)
 
     # ---- lifecycle -------------------------------------------------
     async def start(self) -> None:
@@ -72,6 +62,8 @@ class SSIAuthService:
         self._auth = None
         self._pending_transaction_id = None
         try:
+            if error := await self.market_stream.disconnect():    
+                logger.warning("SSI market stream did not close cleanly: %s", error)
             await stack.aclose()
         finally:
             logger.info("SSI auth session closed")
@@ -96,6 +88,72 @@ class SSIAuthService:
         )
 
     # ---- use cases -------------------------------------------------
+    async def request_otp(self) -> AuthResult:
+        """Ask SSI for an OTP. Smart OTP (transaction id returned) -> approve in the app, then
+        wait_for_approval(); otherwise type the 6-digit code and press Connect."""
+        auth = self._require_auth()
+        async with self._lock:
+            try:
+                response = await auth.request_otp()
+            except AuthenticationError as exc:
+                logger.warning("request_otp failed: %s", exc)
+                return AuthResult(False, f"Authentication failed: {exc}")
+            except SSIError as exc:
+                logger.error("request_otp SSI error: %s", exc)
+                return AuthResult(False, f"SSI error: {exc}")
+            logger.debug("request_otp response type: %s", type(response).__name__)
+            self._pending_transaction_id = _extract_transaction_id(response)
+        if self._pending_transaction_id:
+            return AuthResult(
+                True,
+                "Smart OTP requested. Approve it in the SSI iBoard app, then press 'Wait for approval'.",
+                needs_approval=True,
+            )
+        return AuthResult(True, "OTP requested. Enter the 6-digit code and press Connect.", needs_otp=True)
+
+    async def wait_for_approval(self) -> AuthResult:
+        """Poll the pending Smart OTP transaction until approved (about 30 s), then save the token."""
+        auth = self._require_auth()
+        async with self._lock:
+            transaction_id = self._pending_transaction_id
+            if not transaction_id:
+                return AuthResult(False, "No pending Smart OTP request. Press Request OTP first.")
+            try:
+                await auth.ensure_authenticated(
+                    transaction_id=transaction_id,
+                    poll_interval_ms=APPROVAL_POLL_INTERVAL_S,
+                    poll_max_retries=APPROVAL_POLL_MAX_RETRIES,
+                )
+                if auth.token is None:
+                    return AuthResult(False, "Approval finished but no token was returned.")
+                save_token(auth.token)
+            except AuthenticationError as exc:
+                logger.warning("wait_for_approval auth error: %s", exc)
+                return AuthResult(False, f"Approval failed or timed out: {exc}")
+            except (SSIError, OSError) as exc:
+                logger.error("wait_for_approval error: %s", exc)
+                return AuthResult(False, f"Error: {exc}")
+            self._pending_transaction_id = None
+        return AuthResult(True, "Approved; token saved.")
+
+    async def refresh(self) -> AuthResult:
+        """Refresh the access token with the refresh token and persist it."""
+        auth = self._require_auth()
+        async with self._lock:
+            if auth.token is None:
+                return AuthResult(False, "No token to refresh. Press Connect first.", needs_otp=True)
+            if not auth.has_refresh_token:
+                return AuthResult(False, "No refresh token. Request an OTP and press Connect.", needs_otp=True)
+            try:
+                save_token(await auth.refresh())
+            except AuthenticationError as exc:
+                logger.warning("refresh auth error: %s", exc)
+                return AuthResult(False, f"Refresh failed: {exc}", needs_otp=True)
+            except (SSIError, OSError) as exc:
+                logger.error("refresh error: %s", exc)
+                return AuthResult(False, f"Error: {exc}")
+        return AuthResult(True, "Token refreshed and saved.")
+
     async def ensure_authenticated(self, otp: str | None = None) -> AuthResult:
         """Menu 4: same call as the CLI (otp=None when empty)."""
         auth = self._require_auth()
